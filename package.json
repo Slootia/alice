@@ -1,13 +1,9 @@
 {
-  "name": "alice-grok-serper-template",
-  "version": "1.0.0",
+  "name": "alice-openai-skill",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Minimal Vercel webhook for a Yandex Alice skill powered by Grok with optional Serper web search",
-  "engines": {
-    "node": ">=22"
-  },
-  "scripts": {
-    "test": "node --test"
-  }
+  "description": "Vercel webhook for a private Yandex Alice skill powered by OpenAI Responses API with optional Serper search",
+  "engines": { "node": ">=22 <25" },
+  "scripts": { "test": "node --test" }
 }
