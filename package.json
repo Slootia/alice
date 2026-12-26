@@ -1,9 +1,9 @@
 {
   "name": "alice-openai-skill",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
-  "description": "Vercel webhook for a private Yandex Alice skill powered by OpenAI Responses API with optional Serper search",
+  "description": "Vercel webhook for a private Yandex Alice skill powered by OpenAI Responses API with built-in OpenAI web search",
   "engines": { "node": ">=22 <25" },
   "scripts": { "test": "node --test" }
 }
