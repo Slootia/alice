@@ -73,8 +73,9 @@ function fitAliceText(value) {
 
 function aliceResponse(text, endSession = false, history = [], sources = [], hasScreen = false) {
   const response = { text: fitAliceText(text), end_session: endSession };
-  if (hasScreen && sources.length && !endSession) {
-    response.buttons = sources.slice(0, 3).map(source => ({
+  const links = sources.filter(source => typeof source.url === "string");
+  if (hasScreen && links.length && !endSession) {
+    response.buttons = links.slice(0, 3).map(source => ({
       title: ("Источник: " + source.hostname).slice(0, 64),
       url: source.url,
       hide: false // Keep source links visible on screen.
@@ -170,24 +171,53 @@ function extractAnswer(data) {
     .join(" ").trim();
 }
 
+const REALTIME_FEEDS = Object.freeze({
+  "oai-weather": "погодной сводки OpenAI",
+  "oai-sports": "спортивной сводки OpenAI",
+  "oai-finance": "финансовых данных OpenAI"
+});
+
 function extractSources(data) {
   const sources = [];
   if (!Array.isArray(data?.output)) return sources;
+  const addUrl = raw => {
+    if (typeof raw !== "string") return;
+    try {
+      const url = new URL(raw);
+      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.href.length > 1024) return;
+      if (!sources.some(source => source.url === url.href)) {
+        sources.push({ url: url.href, hostname: url.hostname.replace(/^www\./, "") });
+      }
+    } catch { /* Discard malformed links. */ }
+  };
+  // Prefer inline citations; they point to the passages used for the answer.
   for (const item of data.output) {
     if (item?.type !== "message" || item.role !== "assistant" || !Array.isArray(item.content)) continue;
     for (const part of item.content) {
       if (part?.type !== "output_text" || !Array.isArray(part.annotations)) continue;
       for (const citation of part.annotations) {
-        if (citation?.type !== "url_citation" || typeof citation.url !== "string") continue;
-        try {
-          const url = new URL(citation.url);
-          if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.href.length > 1024) continue;
-          if (!sources.some(source => source.url === url.href)) {
-            sources.push({ url: url.href, hostname: url.hostname.replace(/^www\./, "") });
-          }
-          if (sources.length === 3) return sources;
-        } catch { /* Discard malformed citations. */ }
+        if (citation?.type === "url_citation") addUrl(citation.url);
+        if (sources.length === 3) return sources;
       }
+    }
+  }
+  if (sources.length) return sources;
+
+  // Native real-time feeds (weather, sports, finance) may not provide URL
+  // annotations. The sources list is supplied by the actual completed tool
+  // call, not by model-generated text. Preserve known feed labels without
+  // inventing clickable URLs, or show the actual URLs consulted by the tool.
+  for (const item of data.output) {
+    if (item?.type !== "web_search_call" || item.status !== "completed" || !Array.isArray(item.action?.sources)) continue;
+    for (const source of item.action.sources) {
+      const raw = typeof source === "string" ? source : source?.url;
+      const label = [raw, source?.type, source?.name].find(value => typeof value === "string" && Object.hasOwn(REALTIME_FEEDS, value));
+      if (label) {
+        if (!sources.some(existing => existing.feed === label)) sources.push({ feed: label, attribution: REALTIME_FEEDS[label] });
+      } else {
+        addUrl(raw);
+      }
+      if (sources.length === 3) return sources;
     }
   }
   return sources;
@@ -219,6 +249,7 @@ async function askOpenAI(text, history, wantsSearch, timeoutMs) {
     request.tools = [{ type: "web_search", search_context_size: "low" }];
     request.tool_choice = "required";
     request.max_tool_calls = 1;
+    request.include = ["web_search_call.action.sources"];
     request.instructions += " Обязательно проверь актуальные сведения поиском, не выдумывай источник.";
   }
 
@@ -247,7 +278,10 @@ async function askOpenAI(text, history, wantsSearch, timeoutMs) {
   if (wantsSearch && !sources.length) {
     throw new ServiceError("SEARCH_UNAVAILABLE");
   }
-  const clean = speechText(answer);
+  const feed = sources.find(source => source.feed);
+  const clean = speechText(feed && !/по данным|по сведениям|источник/i.test(answer)
+    ? answer + " По данным " + feed.attribution + "."
+    : answer);
   return { text: clean, sources };
 }
 
