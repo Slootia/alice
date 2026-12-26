@@ -5,7 +5,8 @@
    Важно: подписка ChatGPT Plus не включает использование OpenAI API.
 3. В Vercel Settings → Environment Variables добавь:
    OPENAI_API_KEY — ключ OpenAI,
-   ALICE_WEBHOOK_TOKEN — случайный секрет вебхука (32–128 URL-safe символов).
+   ALICE_WEBHOOK_TOKEN_SHA256 — SHA-256 хеш случайного секрета вебхука
+   (рекомендуется для production), либо ALICE_WEBHOOK_TOKEN — сам секрет.
    Опционально: ALICE_SKILL_ID, OPENAI_MODEL, SERPER_API_KEY (поиск).
    Ключи и секреты не отправляй в GitHub или чат.
 4. После настройки переменных сделай Redeploy. Сначала тестируй Preview.

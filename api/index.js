@@ -105,16 +105,26 @@ function getWebhookToken(req) {
   }
 }
 
-function sameToken(actual, expected) {
-  if (typeof actual !== "string" || actual.length > 256 || !actual) return false;
-  const digest = value => createHash("sha256").update(value).digest();
-  return timingSafeEqual(digest(actual), digest(expected));
+function digestToken(value) {
+  return createHash("sha256").update(value).digest();
 }
 
 function authStatus(req) {
+  const expectedHash = process.env.ALICE_WEBHOOK_TOKEN_SHA256;
   const secret = process.env.ALICE_WEBHOOK_TOKEN;
-  if (!secret || !/^[A-Za-z0-9_-]{32,128}$/.test(secret)) return 503;
-  if (!sameToken(getWebhookToken(req), secret)) return 401;
+  // Prefer storing a one-way digest. The raw secret need exist only in the
+  // Yandex webhook URL; preview deployments can use a separate raw secret.
+  let expected;
+  if (expectedHash) {
+    if (!/^[a-f0-9]{64}$/i.test(expectedHash)) return 503;
+    expected = Buffer.from(expectedHash, "hex");
+  } else {
+    if (!secret || !/^[A-Za-z0-9_-]{32,128}$/.test(secret)) return 503;
+    expected = digestToken(secret);
+  }
+  const supplied = getWebhookToken(req);
+  if (typeof supplied !== "string" || !/^[A-Za-z0-9_-]{32,128}$/.test(supplied)
+      || !timingSafeEqual(digestToken(supplied), expected)) return 401;
   const expectedSkill = process.env.ALICE_SKILL_ID;
   if (expectedSkill && req.body?.session?.skill_id !== expectedSkill) return 401;
   return 200;

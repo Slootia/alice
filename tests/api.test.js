@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import handler, { aliceResponse, fitAliceText, isSearchIntent, safeHistory, extractAnswer } from "../api/index.js";
 
 const token = "test-only-" + "x".repeat(40);
-const envKeys = ["ALICE_WEBHOOK_TOKEN","ALICE_SKILL_ID","OPENAI_API_KEY","OPENAI_MODEL","SERPER_API_KEY"];
+const envKeys = ["ALICE_WEBHOOK_TOKEN_SHA256","ALICE_WEBHOOK_TOKEN","ALICE_SKILL_ID","OPENAI_API_KEY","OPENAI_MODEL","SERPER_API_KEY"];
 const baseBody = (command = "Как дела?", options = {}) => ({
   version: "1.0", session: { new: false, skill_id: "skill-test", session_id: "session-test", message_id: 1 },
   request: { command, original_utterance: command }, ...options
@@ -213,4 +214,13 @@ test("empty, invalid JSON, and refusal responses have bounded fallback", async t
   assert.match((await invoke()).json.response.text, /Не получилось/);
   globalThis.fetch = async () => new Response(JSON.stringify({ output: [{ type: "message", role: "assistant", content: [{ type: "refusal", refusal: "no" }] }] }), { status: 200 });
   assert.match((await invoke()).json.response.text, /обработать/);
+});
+
+test("production can authenticate with SHA-256 digest only; hash itself is not a bearer token", async t => {
+  mockEnv(t, { ALICE_WEBHOOK_TOKEN_SHA256: createHash("sha256").update(token).digest("hex") });
+  delete process.env.ALICE_WEBHOOK_TOKEN;
+  assert.equal((await invoke(baseBody(""))).status, 200);
+  assert.equal((await invoke(baseBody(""), { query: { token: process.env.ALICE_WEBHOOK_TOKEN_SHA256 } })).status, 401);
+  process.env.ALICE_WEBHOOK_TOKEN_SHA256 = "broken";
+  assert.equal((await invoke(baseBody(""))).status, 503);
 });
