@@ -178,6 +178,7 @@ test("native OpenAI web search uses one bounded call, not Serper", async t => {
     assert.deepEqual(payload.tools, [{ type: "web_search", search_context_size: "low" }]);
     assert.equal(payload.max_tool_calls, 1);
     assert.equal(payload.tool_choice, "required");
+    assert.deepEqual(payload.include, ["web_search_call.action.sources"]);
     assert.equal(payload.reasoning.effort, "low");
     assert.equal(payload.input.at(-1).content, "Какая погода сегодня?");
     assert.match(payload.instructions, /недоверенные/);
@@ -265,4 +266,25 @@ test("production can authenticate with SHA-256 digest only; hash itself is not a
   assert.equal((await invoke(baseBody(""), { query: { token: process.env.ALICE_WEBHOOK_TOKEN_SHA256 } })).status, 401);
   process.env.ALICE_WEBHOOK_TOKEN_SHA256 = "broken";
   assert.equal((await invoke(baseBody(""))).status, 503);
+});
+
+test("real-time weather feed results work without URL citations, with spoken attribution", async t => {
+  mockEnv(t);
+  globalThis.fetch = async () => new Response(JSON.stringify({ status: "completed", output: [
+    { type: "web_search_call", status: "completed", action: { type: "search", sources: [{ type: "url", url: "oai-weather" }] } },
+    { type: "message", role: "assistant", content: [{ type: "output_text", text: "Сегодня минус 10 градусов.", annotations: [] }] }
+  ] }), { status: 200 });
+  const result = await invoke(baseBody("Какая погода сегодня?", { meta: { interfaces: { screen: {} } } }));
+  assert.match(result.json.response.text, /минус 10/);
+  assert.match(result.json.response.text, /погодной сводки OpenAI/);
+  assert.equal(result.json.response.buttons, undefined);
+});
+test("sources from a completed tool call can be used without inline annotations", async t => {
+  mockEnv(t);
+  globalThis.fetch = async () => new Response(JSON.stringify({ status: "completed", output: [
+    { type: "web_search_call", status: "completed", action: { type: "search", sources: [{ type: "url", url: "https://example.com/data" }] } },
+    { type: "message", role: "assistant", content: [{ type: "output_text", text: "По данным источника, курс 80.", annotations: [] }] }
+  ] }), { status: 200 });
+  const result = await invoke(baseBody("Курс сейчас?", { meta: { interfaces: { screen: {} } } }));
+  assert.equal(result.json.response.buttons[0].url, "https://example.com/data");
 });
